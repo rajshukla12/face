@@ -114,15 +114,30 @@ const video = $('video'), overlay = $('overlay'), ring = $('ring');
 let stream = null, busy = false, current = 'sHome';
 
 // ---------- API ----------
+// Android app me request native Java se jaati hai (CORS ka jhanjhat nahi)
+const pending = {}; let seq = 0;
+window.__nativeCb = (id, status, text) => { const p = pending[id]; if(p){ delete pending[id]; p({status, text}); } };
+function nativeReq(method, url, body){
+  return new Promise(res => { const id = 'r' + (++seq); pending[id] = res; window.AndroidBridge.request(id, method, url, body || ''); });
+}
+
 async function api(path, body){
-  // Simple request (no custom header / text/plain) -> CORS preflight (OPTIONS) nahi lagta
   const url = API + path + (path.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(API_KEY);
-  const opt = body ? { method:'POST', headers:{ 'Content-Type':'text/plain' }, body: JSON.stringify(body) } : {};
-  let r;
-  try{ r = await fetch(url, opt); }
-  catch(e){ throw new Error('Server se connect nahi hua: ' + API + path); }
-  const j = await r.json().catch(()=>({status:false,message:'Server response galat hai'}));
-  if(!r.ok || !j.status) throw new Error(j.message || ('HTTP '+r.status));
+  const json = body ? JSON.stringify(body) : '';
+  let status, text;
+  if(window.AndroidBridge){
+    ({status, text} = await nativeReq(body ? 'POST' : 'GET', url, json));
+    if(status === 0) throw new Error('Server se connect nahi hua: ' + text.replace('NETWORK_ERROR: ',''));
+  }else{
+    try{
+      const r = await fetch(url, body ? { method:'POST', headers:{'Content-Type':'text/plain'}, body: json } : {});
+      status = r.status; text = await r.text();
+    }catch(e){ throw new Error('Server se connect nahi hua (CORS/Network): ' + API + path); }
+  }
+  let j;
+  try{ j = JSON.parse(text); }
+  catch(e){ throw new Error('HTTP ' + status + ': ' + String(text).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,160)); }
+  if(status >= 400 || !j.status) throw new Error((j.message || 'Error') + ' (HTTP ' + status + ')');
   return j;
 }
 
