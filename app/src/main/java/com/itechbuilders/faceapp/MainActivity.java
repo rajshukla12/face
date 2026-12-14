@@ -6,6 +6,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -15,7 +16,13 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class MainActivity extends Activity {
 
@@ -35,10 +42,13 @@ public class MainActivity extends Activity {
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);           // localStorage me faces save
+        s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setCacheMode(WebSettings.LOAD_DEFAULT); // models cache ho jaate hain
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+        // JS -> native HTTP (CORS bypass)
+        web.addJavascriptInterface(new Bridge(), "AndroidBridge");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -57,7 +67,7 @@ public class MainActivity extends Activity {
                         return null;
                     }
                 }
-                return null; // CDN (face-api models) normal internet se load honge
+                return null;
             }
         });
 
@@ -80,6 +90,63 @@ public class MainActivity extends Activity {
 
         if (!hasCamera()) askCamera();
         web.loadUrl(START_URL);
+    }
+
+    /** JS se call: AndroidBridge.request(id, method, url, body) -> window.__nativeCb(id, status, text) */
+    private class Bridge {
+        @JavascriptInterface
+        public void request(final String id, final String method, final String url, final String body) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    int code = 0;
+                    String text;
+                    HttpURLConnection c = null;
+                    try {
+                        c = (HttpURLConnection) new URL(url).openConnection();
+                        c.setRequestMethod("POST".equals(method) ? "POST" : "GET");
+                        c.setConnectTimeout(20000);
+                        c.setReadTimeout(30000);
+                        c.setInstanceFollowRedirects(true);
+                        c.setRequestProperty("Accept", "application/json");
+                        c.setRequestProperty("User-Agent", "FaceVerifyApp/1.0 (Android)");
+                        if ("POST".equals(method)) {
+                            byte[] data = (body == null ? "" : body).getBytes("UTF-8");
+                            c.setDoOutput(true);
+                            c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                            OutputStream os = c.getOutputStream();
+                            os.write(data);
+                            os.close();
+                        }
+                        code = c.getResponseCode();
+                        InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                        text = in == null ? "" : readAll(in);
+                    } catch (Exception e) {
+                        code = 0;
+                        text = "NETWORK_ERROR: " + e.toString();
+                    } finally {
+                        if (c != null) c.disconnect();
+                    }
+                    final String js = "window.__nativeCb(" + JSONObject.quote(id) + "," + code + ","
+                            + JSONObject.quote(text) + ")";
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            web.evaluateJavascript(js, null);
+                        }
+                    });
+                }
+            }).start();
+        }
+    }
+
+    private static String readAll(InputStream in) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+        in.close();
+        return bos.toString("UTF-8");
     }
 
     private boolean hasCamera() {
