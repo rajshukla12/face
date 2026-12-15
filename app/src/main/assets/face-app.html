@@ -32,6 +32,13 @@ input{width:100%;min-height:48px;padding:0 14px;font-size:16px;border:1px solid 
 .btn:disabled{opacity:.5}
 .msg{margin-top:10px;text-align:center;font-weight:600;min-height:24px}
 .msg.ok{color:var(--ok)} .msg.bad{color:var(--bad)}
+select{width:100%;min-height:48px;padding:0 12px;font-size:16px;border:1px solid #ccc;border-radius:10px;margin-bottom:10px;background:#fff;color:var(--ink)}
+.list{list-style:none;padding:0;margin:0}
+.list li{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #eee}
+.list li:last-child{border-bottom:0}
+.list img{width:40px;height:40px;border-radius:50%;object-fit:cover;background:#ddd}
+.list span{flex:1}
+.list button{min-height:40px;padding:0 12px;border:0;border-radius:8px;background:#fdeaea;color:var(--bad);font-size:14px}
 /* result overlay */
 #res{position:fixed;inset:0;display:none;place-items:center;padding:24px;background:rgba(0,0,0,.6);z-index:9}
 #res.on{display:grid}
@@ -69,8 +76,13 @@ input{width:100%;min-height:48px;padding:0 14px;font-size:16px;border:1px solid 
   <div class="cam" id="camReg"></div>
   <div class="panel">
     <input id="name" placeholder="Name enter karein" autocomplete="off">
+    <select id="bulb"><option value="">Bulb select karein</option></select>
     <button class="btn" id="btnSave">Capture &amp; Save</button>
     <div class="msg" id="regMsg">Face ko circle ke andar rakhein</div>
+  </div>
+  <div class="panel">
+    <b>Registered (max 4)</b>
+    <ul class="list" id="ulist"></ul>
   </div>
 </section>
 
@@ -146,6 +158,7 @@ async function show(id){
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
   current = id;
   if(id === 'sHome'){ stopCam(); return; }
+  if(id === 'sReg') refreshUsers();
   const box = $(id === 'sReg' ? 'camReg' : 'camVer');
   box.append(video, overlay, ring);
   await startCam(id === 'sReg' ? 'regMsg' : 'verMsg');
@@ -171,6 +184,22 @@ function stopCam(){ if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=
 
 function msg(id, t, cls){ const m=$(id); m.textContent=t; m.className='msg '+(cls||''); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- Registered list + bulb dropdown ----------
+async function refreshUsers(){
+  let users = [];
+  try{ users = (await api('users')).data; }
+  catch(e){ msg('regMsg','Database error: '+e.message,'bad'); return; }
+  $('bulb').innerHTML = '<option value="">Output (A/B/C/D) select karein</option>' + [1,2,3,4].map(n => {
+    const u = users.find(x => +x.bulb === n);
+    return `<option value="${n}"${u ? ' disabled' : ''}>Output ${n} (${'ABCD'[n-1]})${u ? ' — ' + esc(u.name) : ''}</option>`;
+  }).join('');
+  $('ulist').innerHTML = users.length ? users.map(u => `
+    <li><img src="${esc(u.photo)}" alt=""><span><b>${esc(u.name)}</b><br><small>Output ${u.bulb ? esc(u.bulb) + ' (' + 'ABCD'[u.bulb-1] + ')' : '-'}</small></span>
+    <button data-del="${esc(u.id)}">Delete</button></li>`).join('') : '<li><small>Abhi koi registered nahi hai</small></li>';
+  if(users.filter(u => u.bulb).length >= 4) msg('regMsg','4 bulb assigned hain — naya add karne ke liye pehle kisi ko Delete karein','bad');
+}
 
 // ---------- Face ----------
 async function detect(){
@@ -211,6 +240,8 @@ function closeResult(){ $('res').classList.remove('on'); overlay.getContext('2d'
 async function register(){
   const name = $('name').value.trim();
   if(!name){ msg('regMsg','Pehle name enter karein','bad'); $('name').focus(); return; }
+  const bulb = +$('bulb').value;
+  if(!bulb){ msg('regMsg','Bulb (1-4) select karein','bad'); return; }
   if(busy || !stream) return;
   busy = true; $('btnSave').disabled = true;
   try{
@@ -231,10 +262,11 @@ async function register(){
       result(false,'Already Registered',`Ye face pehle se "${dup.name}" ke naam se saved hai.`); return;
     }
     msg('regMsg','Database me save ho raha hai…');
-    await api('save', { name, descriptors: descs, photo: snapshot() });
+    await api('save', { name, bulb, descriptors: descs, photo: snapshot() });
     $('name').value = '';
     msg('regMsg','Face ko circle ke andar rakhein');
-    result(true,'Saved ✔', `${name} ka face database me save ho gaya.`);
+    result(true,'Saved ✔', `${name} ka face save ho gaya — Bulb ${bulb}.`);
+    refreshUsers();
   }catch(e){
     result(false,'Save Failed', e.message);
   }finally{ busy=false; $('btnSave').disabled=false; }
@@ -256,12 +288,19 @@ async function verify(){
       if(d){ face = d; m = bestMatch(users, d.descriptor); }
       if(!m) await sleep(400);
     }
-    api('log', { user_id: m?m.id:null, name: m?m.name:null, matched: m?1:0, score: m?m.score:0,
-                 device: navigator.userAgent.slice(0,250) }).catch(()=>{});
+    if(!face){ result(false, 'Face Not Detected', 'Camera me koi face nahi mila. Dobara try karein.'); return; }
 
-    if(m)          result(true,  'Verified – OK ✔', `${m.name} (${m.score}% match) — Done`);
-    else if(face)  result(false, 'Not Detected', 'Face match nahi hua. Ye face database me registered nahi hai.');
-    else           result(false, 'Face Not Detected', 'Camera me koi face nahi mila. Dobara try karein.');
+    // Server: sahi person -> bulb toggle, galat -> buzzer
+    msg('verMsg','Device update ho raha hai…');
+    let action = '';
+    try{
+      const r = await api('log', { user_id: m?m.id:null, name: m?m.name:null, matched: m?1:0, score: m?m.score:0,
+                                   device: navigator.userAgent.slice(0,250) });
+      action = r.action || '';
+    }catch(e){ action = 'Device update fail: ' + e.message; }
+
+    if(m) result(true,  'Verified – OK ✔', `${m.name} (${m.score}% match) — ${action || 'Done'}`);
+    else  result(false, 'Not Detected', `Face match nahi hua. ${action === 'BUZZER ON' ? '🔔 Buzzer ON' : action}`);
     msg('verMsg','Camera ki taraf seedha dekhein');
   }catch(e){
     result(false,'Error', e.message);
@@ -273,6 +312,14 @@ $('goReg').onclick = () => show('sReg');
 $('goVer').onclick = () => show('sVer');
 document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => show('sHome'));
 $('btnSave').onclick = register;
+let delArm = null;
+$('ulist').onclick = async e => {
+  const id = e.target.dataset.del; if(!id) return;
+  if(delArm !== id){ delArm = id; e.target.textContent = 'Pakka?'; setTimeout(()=>{ if(delArm===id){ delArm=null; e.target.textContent='Delete'; } }, 3000); return; }
+  delArm = null;
+  try{ await api('delete/' + encodeURIComponent(id), {}); refreshUsers(); }
+  catch(err){ msg('regMsg','Delete error: ' + err.message,'bad'); }
+};
 $('btnVerify').onclick = verify;
 $('rHome').onclick = () => { closeResult(); show('sHome'); };
 $('rAgain').onclick = () => { closeResult(); if(current==='sVer') verify(); };
