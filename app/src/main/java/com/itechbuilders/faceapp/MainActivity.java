@@ -27,6 +27,7 @@ import java.net.URL;
 public class MainActivity extends Activity {
 
     // Local HTTPS origin -> secure context, so camera (getUserMedia) is allowed
+    // Assets (html, face-api.js, models/*) are served from the APK -> fast, works offline
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + HOST + "/assets/face-app.html";
     private static final int REQ_CAMERA = 101;
@@ -58,11 +59,17 @@ public class MainActivity extends Activity {
                     try {
                         String file = u.getPath().substring("/assets/".length());
                         InputStream in = getAssets().open(file);
+                        boolean text = file.endsWith(".html") || file.endsWith(".js") || file.endsWith(".json");
                         String mime = file.endsWith(".html") ? "text/html"
                                 : file.endsWith(".js") ? "application/javascript"
                                 : file.endsWith(".json") ? "application/json"
-                                : "application/octet-stream";
-                        return new WebResourceResponse(mime, "UTF-8", in);
+                                : "application/octet-stream";        // .bin model files
+                        WebResourceResponse r = new WebResourceResponse(mime, text ? "UTF-8" : null, in);
+                        java.util.Map<String, String> h = new java.util.HashMap<>();
+                        h.put("Access-Control-Allow-Origin", "*");
+                        h.put("Cache-Control", "max-age=31536000");
+                        r.setResponseHeaders(h);
+                        return r;
                     } catch (Exception e) {
                         return null;
                     }
@@ -172,7 +179,7 @@ public class MainActivity extends Activity {
         } else if (ok) {
             web.reload();
         }
-        if (!ok) Toast.makeText(this, "Camera permission ke bina app kaam nahi karegi", Toast.LENGTH_LONG).show();
+        if (!ok) Toast.makeText(this, "Camera permission is required for this app", Toast.LENGTH_LONG).show();
     }
 
     @Override
