@@ -99,7 +99,7 @@ public class MainActivity extends Activity {
         web.loadUrl(START_URL);
     }
 
-    /** JS se call: AndroidBridge.request(id, method, url, body) -> window.__nativeCb(id, status, text) */
+    /** Called from JS: AndroidBridge.request(id, method, url, body) -> window.__nativeCb(id, status, text) */
     private class Bridge {
         @JavascriptInterface
         public void request(final String id, final String method, final String url, final String body) {
