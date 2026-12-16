@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Face Verify</title>
+<style>
+:root{--bg:#0b1f4b;--card:#fff;--ink:#1a1a1a;--acc:#e0115f;--ok:#0a8f4d;--bad:#c62828;--mut:#6b7280}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;font:16px/1.5 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+.screen{display:none;min-height:100%;flex-direction:column;max-width:560px;margin:0 auto;padding:16px}
+.screen.on{display:flex}
+h1{color:#fff;font-size:28px;margin:8px 0 4px;text-align:center}
+h2{color:#fff;font-size:22px;margin:0;flex:1}
+.sub{color:#cfd8ff;text-align:center;font-size:14px;min-height:21px}
+.bar{height:6px;background:rgba(255,255,255,.15);border-radius:3px;overflow:hidden;margin:10px auto 0;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:#fff;transition:width .3s}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.back{min-height:44px;min-width:44px;background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:10px;font-size:20px}
+.choice{display:grid;gap:14px;margin-top:28px}
+.opt{display:flex;align-items:center;gap:16px;width:100%;padding:22px 18px;border:0;border-radius:16px;background:var(--card);text-align:left;font-size:18px;cursor:pointer}
+.opt:disabled{opacity:.55}
+.opt b{display:block;font-size:20px}
+.opt small{color:var(--mut);font-size:14px}
+.ico{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font-size:28px;color:#fff}
+.ico.r{background:var(--acc)} .ico.v{background:var(--ok)}
+.cam{position:relative;width:100%;aspect-ratio:3/4;background:#000;border-radius:16px;overflow:hidden}
+.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.ring{position:absolute;left:50%;top:45%;width:62%;aspect-ratio:3/4;transform:translate(-50%,-50%);border:3px dashed rgba(255,255,255,.7);border-radius:50%;pointer-events:none}
+.panel{background:var(--card);border-radius:16px;padding:14px;margin-top:12px}
+input,select{width:100%;min-height:48px;padding:0 14px;font-size:16px;border:1px solid #ccc;border-radius:10px;margin-bottom:10px;background:#fff;color:var(--ink)}
+.btn{width:100%;min-height:50px;border:0;border-radius:10px;background:var(--acc);color:#fff;font-size:17px;font-weight:600;cursor:pointer}
+.btn.alt{background:#e8ebf5;color:var(--ink)}
+.btn:disabled{opacity:.5}
+.msg{margin-top:10px;text-align:center;font-weight:600;min-height:24px}
+.msg.ok{color:var(--ok)} .msg.bad{color:var(--bad)}
+.list{list-style:none;padding:0;margin:6px 0 0}
+.list li{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #eee}
+.list li:last-child{border-bottom:0}
+.list img{width:40px;height:40px;border-radius:50%;object-fit:cover;background:#ddd}
+.list span{flex:1}
+.list button{min-height:40px;padding:0 12px;border:0;border-radius:8px;background:#fdeaea;color:var(--bad);font-size:14px}
+#res{position:fixed;inset:0;display:none;place-items:center;padding:24px;background:rgba(0,0,0,.6);z-index:9}
+#res.on{display:grid}
+.rbox{background:#fff;border-radius:20px;padding:28px 22px;text-align:center;width:100%;max-width:380px}
+.rico{width:96px;height:96px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;font-size:52px;color:#fff}
+.rbox.ok .rico{background:var(--ok)} .rbox.bad .rico{background:var(--bad)}
+.rbox h3{margin:0;font-size:26px}
+.rbox.ok h3{color:var(--ok)} .rbox.bad h3{color:var(--bad)}
+.rbox p{margin:6px 0 18px;color:var(--mut)}
+.rbox .row{display:flex;gap:10px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- HOME -->
+<section id="sHome" class="screen on">
+  <h1>Face Verify</h1>
+  <div class="sub" id="status">Loading face models…</div>
+  <div class="bar" id="bar"><i id="barFill"></i></div>
+  <div class="choice">
+    <button class="opt" id="goReg" disabled>
+      <span class="ico r">＋</span>
+      <span><b>Register Face</b><small>Save a new face to the database</small></span>
+    </button>
+    <button class="opt" id="goVer" disabled>
+      <span class="ico v">✓</span>
+      <span><b>Verify Face</b><small>Detect a face and check for a match</small></span>
+    </button>
+  </div>
+</section>
+
+<!-- REGISTER -->
+<section id="sReg" class="screen">
+  <div class="top"><button class="back" data-back aria-label="Back">←</button><h2>Register Face</h2></div>
+  <div class="cam" id="camReg"></div>
+  <div class="panel">
+    <input id="name" placeholder="Enter name" autocomplete="off">
+    <select id="bulb"><option value="">Select output (A/B/C/D)</option></select>
+    <button class="btn" id="btnSave">Capture &amp; Save</button>
+    <div class="msg" id="regMsg">Keep your face inside the circle</div>
+  </div>
+  <div class="panel">
+    <b>Registered (max 4)</b>
+    <ul class="list" id="ulist"></ul>
+  </div>
+</section>
+
+<!-- VERIFY -->
+<section id="sVer" class="screen">
+  <div class="top"><button class="back" data-back aria-label="Back">←</button><h2>Verify Face</h2></div>
+  <div class="cam" id="camVer"></div>
+  <div class="panel">
+    <button class="btn" id="btnVerify" style="background:var(--ok)">Verify Face</button>
+    <div class="msg" id="verMsg">Look straight at the camera</div>
+  </div>
+</section>
+
+<!-- RESULT POPUP -->
+<div id="res"><div class="rbox" id="rbox">
+  <div class="rico" id="rIco"></div>
+  <h3 id="rTitle"></h3>
+  <p id="rText"></p>
+  <div class="row">
+    <button class="btn alt" id="rHome">Home</button>
+    <button class="btn" id="rAgain">Try Again</button>
+  </div>
+</div></div>
+
+<!-- shared camera elements (moved between screens) -->
+<div style="display:none"><video id="video" autoplay muted playsinline></video><canvas id="overlay"></canvas><div class="ring" id="ring"></div></div>
+
+<script>
+{
+// ===== CONFIG =====
+const API = 'https://www.itechbuilders.com/faceapi/';
+const API_KEY = 'CHANGE_ME_SECRET_123';      // same key as Faceapi.php
+const CDN = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/';
+const IN_APP = location.host === 'appassets.androidplatform.net';   // Android app -> local models
+const THRESHOLD = 0.5;      // lower = stricter
+const SAMPLES = 3;          // samples per registration
+const VERIFY_TRIES = 12;    // ~2 sec of attempts
+
+const $ = id => document.getElementById(id);
+const video = $('video'), overlay = $('overlay'), ring = $('ring');
+let stream = null, busy = false, current = 'sHome', usersCache = null, detOpts = null;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function msg(id, t, cls){ const m=$(id); m.textContent=t; m.className='msg '+(cls||''); }
+function progress(p, t){ $('barFill').style.width = p + '%'; if(t) $('status').textContent = t; }
+
+// ---------- API (Android: native Java request, no CORS) ----------
+const pending = {}; let seq = 0;
+window.__nativeCb = (id, status, text) => { const p = pending[id]; if(p){ delete pending[id]; p({status, text}); } };
+function nativeReq(method, url, body){
+  return new Promise(res => { const id = 'r' + (++seq); pending[id] = res; window.AndroidBridge.request(id, method, url, body || ''); });
+}
+async function api(path, body){
+  const url = API + path + (path.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(API_KEY);
+  const json = body ? JSON.stringify(body) : '';
+  let status, text;
+  if(window.AndroidBridge){
+    ({status, text} = await nativeReq(body ? 'POST' : 'GET', url, json));
+    if(status === 0) throw new Error('Cannot connect to server: ' + text.replace('NETWORK_ERROR: ',''));
+  }else{
+    try{
+      const r = await fetch(url, body ? { method:'POST', headers:{'Content-Type':'text/plain'}, body: json } : {});
+      status = r.status; text = await r.text();
+    }catch(e){ throw new Error('Cannot connect to server (CORS/Network)'); }
+  }
+  let j;
+  try{ j = JSON.parse(text); }
+  catch(e){ throw new Error('HTTP ' + status + ': ' + String(text).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,160)); }
+  if(status >= 400 || !j.status) throw new Error((j.message || 'Error') + ' (HTTP ' + status + ')');
+  return j;
+}
+
+// Saved faces are cached in memory -> verify does not wait for the network
+async function getUsers(force){
+  if(!usersCache || force) usersCache = (await api('users')).data;
+  return usersCache;
+}
+
+// ---------- Screens ----------
+async function show(id){
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
+  current = id;
+  if(id === 'sHome'){ stopCam(); return; }
+  if(id === 'sReg') refreshUsers(true);
+  if(id === 'sVer') getUsers(true).catch(()=>{});   // refresh in background
+  const box = $(id === 'sReg' ? 'camReg' : 'camVer');
+  box.append(video, overlay, ring);
+  await startCam(id === 'sReg' ? 'regMsg' : 'verMsg');
+}
+
+async function startCam(msgId){
+  if(stream) return true;
+  if(!window.isSecureContext || !navigator.mediaDevices){ msg(msgId,'Camera needs HTTPS','bad'); return false; }
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user', width:{ideal:480}, height:{ideal:360} } });
+    video.srcObject = stream;
+    await new Promise(r => video.onloadedmetadata = r);
+    await video.play().catch(()=>{});
+    overlay.width = video.videoWidth; overlay.height = video.videoHeight;
+    return true;
+  }catch(e){
+    const m = { NotAllowedError:'Allow camera permission (Settings → Apps → Face Verify → Camera)',
+                NotFoundError:'No camera found', NotReadableError:'Camera is busy in another app' }[e.name] || ('Camera error: '+e.message);
+    msg(msgId, m, 'bad'); return false;
+  }
+}
+function stopCam(){ if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; video.srcObject=null; } }
+
+// ---------- Face ----------
+async function detect(){
+  const d = await faceapi.detectSingleFace(video, detOpts).withFaceLandmarks().withFaceDescriptor();
+  const ctx = overlay.getContext('2d');
+  ctx.clearRect(0,0,overlay.width,overlay.height);
+  if(d) faceapi.draw.drawDetections(overlay, faceapi.resizeResults(d,{width:overlay.width,height:overlay.height}));
+  return d;
+}
+function snapshot(){
+  const c = document.createElement('canvas'); c.width=c.height=120;
+  const s = Math.min(video.videoWidth, video.videoHeight);
+  c.getContext('2d').drawImage(video,(video.videoWidth-s)/2,(video.videoHeight-s)/2,s,s,0,0,120,120);
+  return c.toDataURL('image/jpeg',0.7);
+}
+let matcher = null, matcherFor = null;
+function bestMatch(users, desc){
+  if(!users.length) return null;
+  if(matcherFor !== users){   // build matcher once per users list
+    matcher = new faceapi.FaceMatcher(users.map(u => new faceapi.LabeledFaceDescriptors(String(u.id), u.descriptors.map(d => new Float32Array(d)))), THRESHOLD);
+    matcherFor = users;
+  }
+  const b = matcher.findBestMatch(desc);
+  if(b.label === 'unknown') return null;
+  const u = users.find(x => String(x.id) === b.label);
+  return { id:u.id, name:u.name, score: Math.round((1-b.distance)*100) };
+}
+
+// ---------- Result popup ----------
+function result(ok, title, text){
+  $('rbox').className = 'rbox ' + (ok ? 'ok' : 'bad');
+  $('rIco').textContent = ok ? '✓' : '✕';
+  $('rTitle').textContent = title;
+  $('rText').textContent = text;
+  $('res').classList.add('on');
+  if(navigator.vibrate) navigator.vibrate(ok ? 80 : [80,60,80]);
+}
+function closeResult(){ $('res').classList.remove('on'); overlay.getContext('2d').clearRect(0,0,overlay.width,overlay.height); }
+
+// ---------- Registered list + output dropdown ----------
+async function refreshUsers(force){
+  let users = [];
+  try{ users = await getUsers(force); }
+  catch(e){ msg('regMsg','Database error: '+e.message,'bad'); return; }
+  $('bulb').innerHTML = '<option value="">Select output (A/B/C/D)</option>' + [1,2,3,4].map(n => {
+    const u = users.find(x => +x.bulb === n);
+    return `<option value="${n}"${u ? ' disabled' : ''}>Output ${n} (${'ABCD'[n-1]})${u ? ' — ' + esc(u.name) : ''}</option>`;
+  }).join('');
+  $('ulist').innerHTML = users.length ? users.map(u => `
+    <li><img src="${esc(u.photo)}" alt=""><span><b>${esc(u.name)}</b><br><small>Output ${u.bulb ? esc(u.bulb) + ' (' + 'ABCD'[u.bulb-1] + ')' : '-'}</small></span>
+    <button data-del="${esc(u.id)}">Delete</button></li>`).join('') : '<li><small>No one registered yet</small></li>';
+  if(users.filter(u => u.bulb).length >= 4) msg('regMsg','All 4 outputs are assigned — delete someone to add a new person','bad');
+}
+
+// ---------- REGISTER ----------
+async function register(){
+  const name = $('name').value.trim();
+  if(!name){ msg('regMsg','Please enter a name','bad'); $('name').focus(); return; }
+  const bulb = +$('bulb').value;
+  if(!bulb){ msg('regMsg','Please select an output (A/B/C/D)','bad'); return; }
+  if(busy || !stream) return;
+  busy = true; $('btnSave').disabled = true;
+  try{
+    const descs = [];
+    for(let i=0; i<SAMPLES*4 && descs.length<SAMPLES; i++){
+      msg('regMsg', `Capturing face ${descs.length+1}/${SAMPLES}…`);
+      const d = await detect();
+      if(d) descs.push(Array.from(d.descriptor));
+      await sleep(120);
+    }
+    if(descs.length < 2){ result(false,'Face Not Detected','Face not clear. Use good light and look straight at the camera.'); return; }
+
+    const users = await getUsers(true);
+    const avg = new Float32Array(descs[0].map((_,i)=>descs.reduce((s,a)=>s+a[i],0)/descs.length));
+    const dup = bestMatch(users, avg);
+    if(dup && dup.name.toLowerCase() !== name.toLowerCase()){
+      result(false,'Already Registered',`This face is already saved as "${dup.name}".`); return;
+    }
+    msg('regMsg','Saving to database…');
+    await api('save', { name, bulb, descriptors: descs, photo: snapshot() });
+    $('name').value = '';
+    msg('regMsg','Keep your face inside the circle');
+    result(true,'Saved ✔', `${name} saved — Output ${bulb} (${'ABCD'[bulb-1]}).`);
+    refreshUsers(true);
+  }catch(e){
+    result(false,'Save Failed', e.message);
+  }finally{ busy=false; $('btnSave').disabled=false; }
+}
+
+// ---------- VERIFY ----------
+async function verify(){
+  if(busy || !stream) return;
+  busy = true; $('btnVerify').disabled = true;
+  try{
+    msg('verMsg','Detecting face…');
+    const users = await getUsers(false);
+    if(!users.length){ result(false,'No Data','No faces saved yet. Please register first.'); return; }
+
+    let face = null, m = null;
+    for(let i=0; i<VERIFY_TRIES && !m; i++){
+      const d = await detect();
+      if(d){ face = d; m = bestMatch(users, d.descriptor); }
+      if(!m) await sleep(80);
+    }
+    if(!face){ result(false, 'No Face Detected', 'No face found in the camera. Please try again.'); return; }
+
+    // Server: right person -> toggle output, wrong person -> buzzer
+    msg('verMsg','Updating device…');
+    let action = '';
+    try{
+      const r = await api('log', { user_id: m?m.id:null, name: m?m.name:null, matched: m?1:0, score: m?m.score:0,
+                                   device: navigator.userAgent.slice(0,250) });
+      action = r.action || '';
+    }catch(e){ action = 'Device update failed: ' + e.message; }
+
+    if(m) result(true,  'Verified ✔', `${m.name} (${m.score}% match) — ${action || 'Done'}`);
+    else  result(false, 'Not Matched', `Face not recognized. ${action === 'BUZZER ON' ? '🔔 Buzzer ON' : action}`);
+  }catch(e){
+    result(false,'Error', e.message);
+  }finally{
+    busy=false; $('btnVerify').disabled=false;
+    msg('verMsg','Look straight at the camera');
+  }
+}
+
+// ---------- Events ----------
+$('goReg').onclick = () => show('sReg');
+$('goVer').onclick = () => show('sVer');
+document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => show('sHome'));
+$('btnSave').onclick = register;
+$('btnVerify').onclick = verify;
+$('rHome').onclick = () => { closeResult(); show('sHome'); };
+$('rAgain').onclick = () => { closeResult(); if(current==='sVer') verify(); };
+let delArm = null;
+$('ulist').onclick = async e => {
+  const id = e.target.dataset.del; if(!id) return;
+  if(delArm !== id){ delArm = id; e.target.textContent = 'Sure?'; setTimeout(()=>{ if(delArm===id){ delArm=null; e.target.textContent='Delete'; } }, 3000); return; }
+  delArm = null;
+  try{ await api('delete/' + encodeURIComponent(id), {}); refreshUsers(true); }
+  catch(err){ msg('regMsg','Delete error: ' + err.message,'bad'); }
+};
+
+// ---------- Init (local files in app, CDN fallback) ----------
+function loadScript(src){
+  return new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.head.appendChild(s); });
+}
+async function loadModels(base){
+  await faceapi.nets.tinyFaceDetector.loadFromUri(base);     progress(55, 'Loading models… 1/3');
+  await faceapi.nets.faceLandmark68Net.loadFromUri(base);    progress(70, 'Loading models… 2/3');
+  await faceapi.nets.faceRecognitionNet.loadFromUri(base);   progress(90, 'Loading models… 3/3');
+}
+(async () => {
+  try{
+    progress(10, 'Loading face engine…');
+    try{ if(!IN_APP) throw 0; await loadScript('face-api.js'); }
+    catch(_){ await loadScript(CDN + 'dist/face-api.js'); }
+    progress(40);
+    try{ if(!IN_APP) throw 0; await loadModels('models/'); }
+    catch(_){ await loadModels(CDN + 'model/'); }
+    detOpts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+
+    // Warm-up: first run is slow (GPU setup), do it now instead of on first verify
+    progress(95, 'Preparing…');
+    try{
+      const c = document.createElement('canvas'); c.width = c.height = 160;
+      await faceapi.detectSingleFace(c, detOpts);
+      await faceapi.computeFaceDescriptor(c);
+    }catch(_){}
+
+    progress(100, 'Choose an option');
+    setTimeout(() => { $('bar').style.display = 'none'; }, 400);
+    $('goReg').disabled = $('goVer').disabled = false;
+    getUsers(true).catch(()=>{});      // pre-load saved faces
+  }catch(e){
+    $('status').textContent = 'Could not load face models — check internet (' + (e && e.message || e) + ')';
+  }
+})();
+}
+</script>
+</body>
+</html>
